@@ -1,0 +1,21 @@
+{#- For libraries -#}
+#include <stdint.h>
+
+{# Design header of the array -#}
+static const {{ data_t }} {{ name }}[{{ values|length }}] __attribute__((section(".nn_data"))) =
+{
+    {# For loop to add new elements -#}
+    {%- for i in range(values|length) %}
+
+        {#- Last value -#}
+        {%- if not loop.last  -%}
+            {%- if (i+1) % 2 == 0 -%}
+                {{ "/* [" + i|string + "] " + raw_values[i]|string +  " */ " + values[i]|string + ",\n\t" }}
+            {%- else -%}
+                {{ "/* [" + i|string + "] " + raw_values[i]|string +  " */ " + values[i]|string + ", " }}
+            {%- endif -%}
+        {%- else -%}
+            {{ "/* [" + i|string + "] " + raw_values[i]|string +  " */ " + values[i]|string }}
+        {%- endif -%}
+    {%- endfor %}
+};
