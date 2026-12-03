@@ -73,6 +73,9 @@ def _mem_info_to_bytes(peak_mem: int | list[int], mem_info: dict) -> int:
         if node.type() == "Producer":
             continue
         for i, info in enumerate(infos):
+            # The optimized planner reserves no storage for unused optional ports.
+            if info["size"] == 0:
+                continue
             t = node.get_operator().get_output(i)
             datasize = _get_data_bytesize(t.dtype)
             buffers.append((node, info, math.prod(t.dims) * datasize, datasize))
@@ -85,7 +88,11 @@ def _mem_info_to_bytes(peak_mem: int | list[int], mem_info: dict) -> int:
             info["offset"] *= peak_datasize
             info["size"] *= peak_datasize
 
-    for node, info, nbytes, _ in buffers:
+    for node, info, nbytes, datasize in buffers:
+        if info["offset"] % datasize:
+            raise RuntimeError(
+                f"Output of {node.name()} is not aligned to {datasize} bytes"
+            )
         if info["offset"] + nbytes > peak_mem:
             msg = f"Output of {node.name()} does not fit in mem ({peak_mem} bytes)"
             raise RuntimeError(msg)
@@ -521,7 +528,10 @@ def scheduler_export(
 
     if memory_manager is None:
         memory_manager = ai.mem_info.generate_optimized_memory_info
+    if memory_manager is ai.mem_info.generate_optimized_memory_info:
+        memory_manager_args = dict(memory_manager_args)
         memory_manager_args.setdefault("wrapping", False)
+        memory_manager_args.setdefault("memory_alignment", 8)
     peak_mem, mem_info = memory_manager(scheduler, **memory_manager_args)
     peak_mem = _mem_info_to_bytes(peak_mem, mem_info)
 
@@ -557,7 +567,11 @@ def scheduler_export(
             for t in range(node.get_operator().nb_outputs()):
                 # FIXME Find better way to get tensor info for template
                 if hasattr(i.op, "get_tensor_fragment"):
+                    if t < len(mem_info[node]) and mem_info[node][t]["size"] == 0:
+                        continue
                     y = i.op.get_tensor_fragment(t, is_input=False)
+                    if y is None:
+                        continue
                     action = au.code_generation.generate_str(
                         ROOT / "templates" / "debug_display_tensor.jinja",
                         index=n,

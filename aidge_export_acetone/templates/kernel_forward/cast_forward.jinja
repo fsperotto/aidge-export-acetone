@@ -1,16 +1,7 @@
 {% filter indent(width=4, first=False) %}
 /* {{ name }} - Cast */
 
-{# Détermination de l'offset #}
-{% set offset_Y = mem_info_offset[1] if mem_info_offset|length > 1 else mem_info_offset[0] %}
-
-{# 1. On ne redéclare pas si c'est un argument d'entrée (contient 'input') #}
-{% if "input" not in A.name %}
-{{ A.ctype }}* {{ A.name }} = ({{ A.ctype }}*) ((uint8_t*)mem + {{ mem_info_offset[0] }});
-{% endif %}
-
-{# 2. La sortie Y est généralement un buffer interne ou de sortie finale #}
-{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) ((uint8_t*)mem + {{ offset_Y }});
+{{ Y.ctype }}* {{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0] }});
 
 {
     /* Conversion explicite */

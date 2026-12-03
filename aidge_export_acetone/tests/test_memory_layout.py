@@ -2,6 +2,8 @@
 
 import math
 import re
+import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -108,3 +110,94 @@ def test_generated_mem_size():
 
     mem_size = re.search(r"static unsigned char mem\[(\d+)\]", forward).group(1)
     assert int(mem_size) == _peak(peak)
+
+
+def _run_generated_c(scheduler, tmp_path, body, *, dev_mode=False):
+    compiler = shutil.which("cc")
+    if compiler is None:
+        pytest.skip("requires a C compiler")
+
+    scheduler_export(
+        scheduler, tmp_path, aidge_export_acetone.ExportLibAcetone, dev_mode=dev_mode
+    )
+    harness = tmp_path / "probe.c"
+    harness.write_text(
+        '#include <stdint.h>\n#include "include/forward.h"\n'
+        'int main(void) {\n' + body + '\nreturn 0;\n}\n'
+    )
+    executable = tmp_path / "probe"
+    forward = tmp_path / "dnn/src/forward.c"
+    subprocess.run(
+        [compiler, "-std=c11", "-O0", "-I", str(tmp_path / "dnn"),
+         str(forward), str(harness), "-lm", "-o", str(executable)],
+        check=True,
+    )
+    subprocess.run([str(executable)], cwd=tmp_path, check=True)
+    return forward.read_text()
+
+
+def test_generated_maxpool_skips_unused_indices(tmp_path):
+    scheduler = _scheduler(
+        [ai.MaxPooling2D([2, 2], name="pool"), ai.ReLU(name="relu")],
+        [1, 1, 4, 4],
+        backend=aidge_export_acetone.ExportLibAcetone._name,
+    )
+    peak, mem_info = ai.mem_info.generate_optimized_memory_info(
+        scheduler, wrapping=False, memory_alignment=8
+    )
+    pool = scheduler.graph_view().get_node("pool")
+    assert mem_info[pool][1]["size"] == 0
+    forward = _run_generated_c(
+        scheduler, tmp_path,
+        """
+        float input[16], *output;
+        const float expected[] = {5, 6, 7, 9, 10, 11, 13, 14, 15};
+        for (int i = 0; i < 16; ++i) input[i] = (float)i;
+        model_forward(input, &output);
+        for (int i = 0; i < 9; ++i) if (output[i] != expected[i]) return 1;
+        """,
+        dev_mode=True,
+    )
+    assert "pool_output_1" not in forward
+    assert f"static unsigned char mem[{_peak(peak)}]" in forward
+
+
+def test_generated_maxpool_preserves_used_indices(tmp_path):
+    scheduler = _scheduler(
+        [ai.MaxPooling2D([2, 2], name="pool")],
+        [1, 1, 3, 3],
+        backend=aidge_export_acetone.ExportLibAcetone._name,
+    )
+    graph = scheduler.graph_view()
+    pool = graph.get_node("pool")
+    graph.set_ordered_outputs([ai.Port(pool, 0), ai.Port(pool, 1)])
+    scheduler.generate_scheduling()
+    _run_generated_c(
+        scheduler, tmp_path,
+        """
+        float input[] = {0, 1, 2, 3, 4, 5, 6, 7, 8}, *values;
+        int64_t *indices;
+        const int64_t expected[] = {4, 5, 7, 8};
+        model_forward(input, &values, &indices);
+        for (int i = 0; i < 4; ++i)
+            if (indices[i] != expected[i] || values[i] != input[indices[i]]) return 1;
+        """,
+    )
+
+
+def test_generated_cast_reads_previous_output_and_aligns_result(tmp_path):
+    scheduler = _scheduler(
+        [ai.ReLU(name="relu"), ai.Cast(ai.dtype.int64, name="cast")],
+        [1, 3],
+        backend=aidge_export_acetone.ExportLibAcetone._name,
+    )
+    _run_generated_c(
+        scheduler, tmp_path,
+        """
+        float input[] = {-1.25f, 2.75f, 7.5f};
+        int64_t *output;
+        model_forward(input, &output);
+        if ((uintptr_t)output % _Alignof(int64_t) != 0) return 1;
+        if (output[0] != 0 || output[1] != 2 || output[2] != 7) return 2;
+        """,
+    )

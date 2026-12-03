@@ -14,9 +14,9 @@
 
 // Memory block
 {%- if mem_section == None %}
-static unsigned char mem[{{peak_mem}}];
+_Alignas(8) static unsigned char mem[{{peak_mem}}];
 {%- else %}
-static unsigned char mem[{{peak_mem}}] __attribute__((section("{{ mem_section }}")));
+_Alignas(8) static unsigned char mem[{{peak_mem}}] __attribute__((section("{{ mem_section }}")));
 {%- endif %}
 
 {# Forward function #}

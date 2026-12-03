@@ -1218,29 +1218,15 @@ class MaxPooling2DCPP(ExportNodeAcetone):
         pads = getattr(pad.attr, "pads", [0, 0, 0, 0])
         self.attributes["paddings"] = [pads[0], pads[1]]
 
-        # Récupération des fragments de tenseurs
         input_tensor = self.get_tensor_fragment(0, is_input=True)
+        out_values = self.get_tensor_fragment(0, is_input=False)
+        out_values.dtype = ai.dtype.float32
+        out_indices = None
 
-        out_values = self.get_tensor_fragment(0, is_input=False)  # Sortie 0: Valeurs
-
-        match op.nb_outputs():
-            case 2:
-                out_values = self.get_tensor_fragment(
-                    0, is_input=False
-                )  # Sortie 0: Valeurs
-                out_values.dtype = ai.dtype.float32
-                out_indices = self.get_tensor_fragment(
-                    1, is_input=False
-                )  # Sortie 1: indices
-                out_indices.dtype = ai.dtype.int64
-            case 1:
-                out_values = self.get_tensor_fragment(
-                    0, is_input=False
-                )  # Sortie 0: Valeurs
-                out_values.dtype = ai.dtype.float32
-                out_indices = False
-            case _:
-                raise ValueError(f"Unsupported operation count {op.nb_outputs()}")
+        mem_info = args[1]
+        if op.nb_outputs() == 2 and len(mem_info) > 1 and mem_info[1]["size"] > 0:
+            out_indices = self.get_tensor_fragment(1, is_input=False)
+            out_indices.dtype = ai.dtype.int64
 
         tensors = {
             "A": input_tensor,
@@ -1270,9 +1256,6 @@ class CastCPP(ExportNodeAcetone):
         input_tensor = self.get_tensor_fragment(0, is_input=True)
         output_tensor = self.get_tensor_fragment(0, is_input=False)
 
-        output_tensor.dtype = target_dtype
-
-        # Le Cast a 1 entrée et 1 sortie
         output_tensor.dtype = target_dtype
 
         tensors = {
