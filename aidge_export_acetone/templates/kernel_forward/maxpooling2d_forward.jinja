@@ -1,6 +1,13 @@
 {% filter indent(width=4, first=False) %}
 
 /* {{ name }} - MaxPooling2D */
+{% if not Y[1] %}
+{% if has_indices_port %}
+// Argmax omitted because the memory plan leaves output port 1 (indices) unallocated.
+{% else %}
+// Argmax omitted because this operator has no indices output port.
+{% endif %}
+{% endif %}
 
 {{ Y[0].ctype }}* {{ Y[0].name }} = ({{ Y[0].ctype }}*) ((uint8_t*)mem + {{ mem_info_offset[0] }});
 {% if Y[1] %}

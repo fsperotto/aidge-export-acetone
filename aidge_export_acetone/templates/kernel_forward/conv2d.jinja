@@ -36,6 +36,7 @@
     // - Dilation {{ dilation_dims }}
     // - Padding {{ padding_dims }}
     {% if windows_in_bounds %}
+    // Inner-loop bounds checks are omitted.
     // All windows are in bounds: maximum input indices ({{ last_h }}, {{ last_w }})
     // are inside the input spatial shape ({{ X.shape[-2] }}, {{ X.shape[-1] }}).
     {% endif %}

@@ -137,9 +137,10 @@ def _run_generated_c(scheduler, tmp_path, body, *, dev_mode=False):
     return forward.read_text()
 
 
-def test_generated_maxpool_skips_unused_indices(tmp_path):
+@pytest.mark.parametrize("pool_type", [ai.MaxPooling2D, ai.PaddedMaxPooling2D])
+def test_generated_maxpool_skips_unused_indices(tmp_path, pool_type):
     scheduler = _scheduler(
-        [ai.MaxPooling2D([2, 2], name="pool"), ai.ReLU(name="relu")],
+        [pool_type([2, 2], name="pool"), ai.ReLU(name="relu")],
         [1, 1, 4, 4],
         backend=aidge_export_acetone.ExportLibAcetone._name,
     )
@@ -147,7 +148,12 @@ def test_generated_maxpool_skips_unused_indices(tmp_path):
         scheduler, wrapping=False, memory_alignment=8
     )
     pool = scheduler.graph_view().get_node("pool")
-    assert mem_info[pool][1]["size"] == 0
+    if pool_type is ai.MaxPooling2D:
+        assert mem_info[pool][1]["size"] == 0
+        reason = "memory plan leaves output port 1 (indices) unallocated"
+    else:
+        assert pool.get_operator().nb_outputs() == 1
+        reason = "this operator has no indices output port"
     forward = _run_generated_c(
         scheduler, tmp_path,
         """
@@ -161,6 +167,7 @@ def test_generated_maxpool_skips_unused_indices(tmp_path):
     )
     assert "pool_output_1" not in forward
     assert "max_idx" not in forward
+    assert reason in forward
     assert f"static unsigned char mem[{_peak(peak)}]" in forward
 
 
@@ -257,5 +264,6 @@ def test_generated_conv_bounds(tmp_path, kernel, stride, dilation, padding, in_b
             if (output[i] != expected[i]) return 1;
         """,
     )
+    assert ("Inner-loop bounds checks are omitted" in forward) == in_bounds
     assert ("All windows are in bounds" in forward) == in_bounds
     assert ("if (ii" in forward) != in_bounds

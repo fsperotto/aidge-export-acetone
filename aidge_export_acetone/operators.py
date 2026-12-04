@@ -1223,8 +1223,10 @@ class MaxPooling2DCPP(ExportNodeAcetone):
         out_values.dtype = ai.dtype.float32
         out_indices = None
 
+        has_indices_port = op.nb_outputs() == 2
+        self.attributes["has_indices_port"] = has_indices_port
         mem_info = args[1]
-        if op.nb_outputs() == 2 and len(mem_info) > 1 and mem_info[1]["size"] > 0:
+        if has_indices_port and len(mem_info) > 1 and mem_info[1]["size"] > 0:
             out_indices = self.get_tensor_fragment(1, is_input=False)
             out_indices.dtype = ai.dtype.int64
 
