@@ -1,4 +1,12 @@
-{% import "dims.jinja" as dims %}
+{# The smallest sampled coordinate on each axis is zero before subtracting padding. #}
+{% set last_h = (Y.shape[-2] - 1) * stride_dims[0] + (kernel_dims[0] - 1) * dilation_dims[0] %}
+{% set last_w = (Y.shape[-1] - 1) * stride_dims[1] + (kernel_dims[1] - 1) * dilation_dims[1] %}
+{% set windows_in_bounds = padding_dims[0] == 0 and padding_dims[1] == 0
+    and stride_dims[0] > 0 and stride_dims[1] > 0
+    and dilation_dims[0] > 0 and dilation_dims[1] > 0
+    and Y.shape[-2] > 0 and Y.shape[-1] > 0
+    and kernel_dims[0] > 0 and kernel_dims[1] > 0
+    and last_h < X.shape[-2] and last_w < X.shape[-1] %}
 {%- filter indent(width=4, first=False) %}
 // {{ name }}
 {{ Y.ctype }} *{{ Y.name }} = ({{ Y.ctype }}*) (mem + {{ mem_info_offset[0]}});
@@ -26,6 +34,11 @@
     // - Output {{ Y }}[{{ Y.shape|join(",") }}]
     // - Stride {{ stride_dims }}
     // - Dilation {{ dilation_dims }}
+    // - Padding {{ padding_dims }}
+    {% if windows_in_bounds %}
+    // All windows are in bounds: maximum input indices ({{ last_h }}, {{ last_w }})
+    // are inside the input spatial shape ({{ X.shape[-2] }}, {{ X.shape[-1] }}).
+    {% endif %}
     for (size_t b = 0; b < {{ X.shape[0] }}; ++b) {
         for (size_t c = 0; c < {{ Y.shape[1] }}; ++c) {
             for (size_t m = 0; m < {{ Y.shape[-2] }}; ++m) {
@@ -38,11 +51,13 @@
                     for (size_t i = 0; i < {{ X.shape[1] }}; ++i) {
                         for (size_t h = 0; h < {{ kernel_dims[0] }}; ++h) {
                             for (size_t w = 0; w < {{ kernel_dims[1] }}; ++w) {
-                                {#- FIXME size_t does not allow negative values that my appear with padding #}
-                                size_t ii = m*{{ stride_dims[0] }} + h*{{ dilation_dims[0] }}; {# - {{ padding[0] }}; {# TODO Padding top? #}
-                                size_t jj = n*{{ stride_dims[1] }} + w*{{ dilation_dims[1] }}; {# - {{ padding[1] }}; {# TODO Padding left? #}
-                                {#- FIXME Identify channel order or fix to generate indexes #}
-                                {#- FIXME Do not generate conditions if either padding dimension is null #}
+                                size_t ii = m*{{ stride_dims[0] }} + h*{{ dilation_dims[0] }};
+                                size_t jj = n*{{ stride_dims[1] }} + w*{{ dilation_dims[1] }};
+                                {% if windows_in_bounds %}
+                                const {{ Y.ctype }} input = (*{{ X }})[b][i][ii][jj];
+                                const {{ Y.ctype }} weight = (*{{ W }})[c][i][h][w];
+                                sum += input * weight;
+                                {% else %}
                                 if (ii < {{ padding_dims[0] }} || jj < {{ padding_dims[1] }}) {
                                     // Check border on top/left of input
                                     const {{ Y.ctype }} input = {{ padding_value }};
@@ -58,6 +73,7 @@
                                     const {{ Y.ctype }} weight = (*{{ W }})[c][i][h][w];
                                     sum += input * weight;
                                 }
+                                {% endif %}
                             }
                         }
                     }
