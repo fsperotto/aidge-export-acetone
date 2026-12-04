@@ -33,7 +33,9 @@
                 for (uint32_t ow = 0; ow < oW; ++ow) {
 
                     float max_val = -FLT_MAX;
+                    {% if Y[1] %}
                     int64_t max_idx = 0;
+                    {% endif %}
                     int found = 0;
                     // Origine de la fenêtre AVANT padding
                     int base_h = oh * stride_h - pad_top;
@@ -58,8 +60,10 @@
 
                             if (!found || val > max_val) {
                                 max_val = val;
+                                {% if Y[1] %}
                                 // INDICE GLOBAL (flatten NCHW ONNX)
                                 max_idx = (int64_t)in_idx;
+                                {% endif %}
                                 found = 1;
                             }
                         }
@@ -68,7 +72,9 @@
                     // cas extrême : fenetre entierement dans le padding
                     if (!found) {
                         max_val = -FLT_MAX;
+                        {% if Y[1] %}
                         max_idx = 0;
+                        {% endif %}
 
                     }
 

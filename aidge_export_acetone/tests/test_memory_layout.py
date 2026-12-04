@@ -160,6 +160,7 @@ def test_generated_maxpool_skips_unused_indices(tmp_path):
         dev_mode=True,
     )
     assert "pool_output_1" not in forward
+    assert "max_idx" not in forward
     assert f"static unsigned char mem[{_peak(peak)}]" in forward
 
 
